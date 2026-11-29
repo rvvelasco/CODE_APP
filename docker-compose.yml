@@ -1,0 +1,16 @@
+# Postgres local para desarrollo: `docker compose up -d`
+# Crea la base de desarrollo y la de pruebas automáticas.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: fidelizacion
+    ports:
+      - "5432:5432"
+    volumes:
+      - datos:/var/lib/postgresql/data
+      - ./scripts/crear-base-test.sql:/docker-entrypoint-initdb.d/crear-base-test.sql:ro
+volumes:
+  datos:

@@ -1,6 +1,8 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
+import { env } from "./env";
 import { ErrorApp } from "./lib/errores";
 import { prisma } from "./lib/prisma";
 import { rutasAdmin } from "./rutas/admin";
@@ -13,6 +15,10 @@ import { rutasPremios } from "./rutas/premios";
 export function crearApp() {
   const app = new Hono();
   if (process.env.NODE_ENV !== "test") app.use(logger());
+  if (env.corsOrigenes.length > 0) {
+    const todos = env.corsOrigenes.includes("*");
+    app.use(cors({ origin: todos ? "*" : env.corsOrigenes }));
+  }
 
   app.get("/salud", async (c) => {
     await prisma.$queryRaw`SELECT 1`;

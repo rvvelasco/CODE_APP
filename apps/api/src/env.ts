@@ -26,4 +26,10 @@ export const env = {
   resendApiKey: leer("RESEND_API_KEY", ""),
   mailFrom: leer("MAIL_FROM", "Fidelizacion <no-responder@ejemplo.com>"),
   pushMode: leer("PUSH_MODE", "CONSOLE") as "CONSOLE" | "EXPO",
+  // Orígenes web permitidos (panel de admin, versión web de la app). La app
+  // nativa no necesita CORS. En desarrollo se permite todo.
+  corsOrigenes: leer("CORS_ORIGENES", produccion ? "" : "*")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
 };
