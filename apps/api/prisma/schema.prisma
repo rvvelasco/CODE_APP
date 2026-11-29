@@ -1,0 +1,312 @@
+// Base de datos de la app (PostgreSQL desde el día 1, también en desarrollo).
+// Los "enum" son String validados en la app; valores en packages/shared/src/enums.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Usuarios y sesiones
+// ---------------------------------------------------------------------------
+
+model Usuario {
+  id              String   @id @default(cuid())
+  // Siempre en minúsculas. Solo se crea un usuario después de verificar el mail.
+  email           String   @unique
+  nombre          String?
+  // Solo dígitos. Único: un documento no puede estar en dos cuentas.
+  documento       String?  @unique
+  telefono        String?
+  // plan: GRATIS | PREMIUM
+  plan            String   @default("GRATIS")
+  // rol: USUARIO | MODERADOR | ADMIN
+  rol             String   @default("USUARIO")
+  // Token corto que muestra el QR de la app para sumar puntos en el local.
+  codigoQr        String   @unique
+  // Puntos que se deben (compra cancelada después de haber usado sus puntos).
+  // Las próximas acreditaciones la saldan primero.
+  puntosDeuda     Int      @default(0)
+  aceptaMarketing Boolean  @default(false)
+  creadoEn        DateTime @default(now())
+  actualizadoEn   DateTime @updatedAt
+
+  sesiones     Sesion[]
+  dispositivos Dispositivo[]
+  lotes        LotePuntos[]
+  movimientos  MovimientoPuntos[]
+  canjes       Canje[]
+  pedidos      Pedido[]
+  ventasLocal  VentaLocal[]
+  deseos       Deseo[]
+  votos        DeseoVoto[]
+}
+
+// Código de 6 dígitos que se manda por mail para entrar (sin contraseñas).
+model CodigoLogin {
+  id         String    @id @default(cuid())
+  email      String
+  codigoHash String
+  expiraEn   DateTime
+  intentos   Int       @default(0)
+  usadoEn    DateTime?
+  creadoEn   DateTime  @default(now())
+
+  @@index([email, creadoEn])
+}
+
+model Sesion {
+  id          String   @id @default(cuid())
+  usuarioId   String
+  // Se guarda el hash del token, nunca el token.
+  tokenHash   String   @unique
+  expiraEn    DateTime
+  ultimoUsoEn DateTime @default(now())
+  creadoEn    DateTime @default(now())
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+}
+
+// Token de Expo Push de cada teléfono del usuario.
+model Dispositivo {
+  id            String   @id @default(cuid())
+  usuarioId     String
+  expoPushToken String   @unique
+  plataforma    String?
+  creadoEn      DateTime @default(now())
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+}
+
+// Reglas de negocio editables (puntos por peso, vencimientos, niveles…).
+// Una sola fila (id = 1); `datos` se combina con CONFIG_POR_DEFECTO.
+model Configuracion {
+  id            Int      @id @default(1)
+  datos         Json
+  actualizadoEn DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Puntos
+// ---------------------------------------------------------------------------
+
+// Cada acreditación es un "lote": se usa por orden de vencimiento (FIFO) y se
+// puede revertir entero si se cancela la compra que lo generó.
+model LotePuntos {
+  id              String    @id @default(cuid())
+  usuarioId       String
+  // origen: WEB | LOCAL | AJUSTE | BIENVENIDA | REFERIDO
+  origen          String
+  // id del pedido de Tienda Nube, de la venta del local, o uno propio.
+  referencia      String
+  puntos          Int
+  restantes       Int
+  vencidos        Int       @default(0)
+  disponibleDesde DateTime
+  venceEn         DateTime?
+  anulado         Boolean   @default(false)
+  creadoEn        DateTime  @default(now())
+
+  usuario  Usuario        @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  consumos CanjeConsumo[]
+
+  @@unique([origen, referencia])
+  @@index([usuarioId, disponibleDesde])
+  @@index([venceEn])
+}
+
+// Historial que ve el usuario. La suma no es el saldo (el saldo sale de los lotes).
+model MovimientoPuntos {
+  id          String   @id @default(cuid())
+  usuarioId   String
+  // tipo: ACREDITACION | REVERSION | CANJE | DEVOLUCION_CANJE | VENCIMIENTO | AJUSTE
+  tipo        String
+  puntos      Int
+  descripcion String
+  loteId      String?
+  canjeId     String?
+  creadoEn    DateTime @default(now())
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, creadoEn])
+}
+
+// ---------------------------------------------------------------------------
+// Premios y canjes
+// ---------------------------------------------------------------------------
+
+model Premio {
+  id          String   @id @default(cuid())
+  nombre      String
+  descripcion String?
+  costoPuntos Int
+  // tipo: CUPON_PORCENTAJE | CUPON_MONTO | PRODUCTO | CURSO
+  tipo        String
+  // % o $ según el tipo.
+  valor       Decimal? @db.Decimal(12, 2)
+  imagenUrl   String?
+  soloPremium Boolean  @default(false)
+  // null = sin límite.
+  stock       Int?
+  activo      Boolean  @default(true)
+  orden       Int      @default(0)
+  creadoEn    DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  canjes Canje[]
+}
+
+model Canje {
+  id        String    @id @default(cuid())
+  // Código que se muestra en la app y se ingresa en Tienda Nube o en el POS.
+  codigo    String    @unique
+  usuarioId String
+  premioId  String
+  puntos    Int
+  // estado: EMITIDO | USADO | ANULADO | VENCIDO
+  estado    String    @default("EMITIDO")
+  venceEn   DateTime
+  usadoEn   DateTime?
+  // Dónde se usó: "WEB", "LOCAL Somos", etc. (lo informa el Code System).
+  usadoDonde String?
+  creadoEn  DateTime  @default(now())
+
+  usuario  Usuario        @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  premio   Premio         @relation(fields: [premioId], references: [id])
+  consumos CanjeConsumo[]
+
+  @@index([usuarioId, creadoEn])
+  @@index([estado, venceEn])
+}
+
+// De qué lotes salieron los puntos de un canje (para devolverlos si se anula).
+model CanjeConsumo {
+  id      String @id @default(cuid())
+  canjeId String
+  loteId  String
+  puntos  Int
+
+  canje Canje      @relation(fields: [canjeId], references: [id], onDelete: Cascade)
+  lote  LotePuntos @relation(fields: [loteId], references: [id], onDelete: Cascade)
+
+  @@index([canjeId])
+}
+
+// ---------------------------------------------------------------------------
+// Compras (llegan desde el Code System)
+// ---------------------------------------------------------------------------
+
+// Pedido de Tienda Nube. Se guarda aunque el comprador todavía no tenga cuenta:
+// cuando se registre con ese mail, se le vincula.
+model Pedido {
+  id             String    @id @default(cuid())
+  tnId           String    @unique
+  numero         Int?
+  email          String?
+  documento      String?
+  nombreCliente  String?
+  total          Decimal   @db.Decimal(14, 2)
+  fecha          DateTime
+  // estado: PAGO_PENDIENTE | PAGADO | DESPACHADO | ENTREGADO | CANCELADO
+  estado         String
+  // Valores crudos de Tienda Nube, para diagnóstico.
+  tnEstado       String?
+  tnEstadoPago   String?
+  tnEstadoEnvio  String?
+  pagadoEn       DateTime?
+  despachadoEn   DateTime?
+  canceladoEn    DateTime?
+  urlSeguimiento String?
+  usuarioId      String?
+  creadoEn       DateTime  @default(now())
+  actualizadoEn  DateTime  @updatedAt
+
+  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([email])
+  @@index([usuarioId, fecha])
+}
+
+// Venta del POS de un local (Code System).
+model VentaLocal {
+  id        String   @id @default(cuid())
+  ventaId   String   @unique
+  local     String?
+  documento String?
+  total     Decimal  @db.Decimal(14, 2)
+  fecha     DateTime
+  anulada   Boolean  @default(false)
+  usuarioId String?
+  creadoEn  DateTime @default(now())
+
+  usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([usuarioId])
+}
+
+// Eventos recibidos del Code System: garantiza que cada uno se procese una vez.
+model EventoRecibido {
+  id          String    @id
+  tipo        String
+  datos       Json
+  recibidoEn  DateTime  @default(now())
+  procesadoEn DateTime?
+  error       String?
+}
+
+// ---------------------------------------------------------------------------
+// Lista de deseos
+// ---------------------------------------------------------------------------
+
+model Deseo {
+  id            String   @id @default(cuid())
+  usuarioId     String?
+  titulo        String
+  descripcion   String?
+  urlReferencia String?
+  // estado: NUEVO | EVALUANDO | CONSEGUIDO | DESCARTADO
+  estado        String   @default("NUEVO")
+  votos         Int      @default(0)
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  usuario     Usuario?    @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  votosDetalle DeseoVoto[]
+
+  @@index([votos])
+  @@index([creadoEn])
+}
+
+model DeseoVoto {
+  deseoId   String
+  usuarioId String
+  creadoEn  DateTime @default(now())
+
+  deseo   Deseo   @relation(fields: [deseoId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@id([deseoId, usuarioId])
+}
+
+// ---------------------------------------------------------------------------
+// Auditoría de acciones de administración
+// ---------------------------------------------------------------------------
+
+model Auditoria {
+  id        String   @id @default(cuid())
+  usuarioId String?
+  accion    String
+  detalle   Json?
+  creadoEn  DateTime @default(now())
+
+  @@index([creadoEn])
+}

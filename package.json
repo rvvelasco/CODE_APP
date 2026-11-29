@@ -1,0 +1,19 @@
+{
+  "name": "fidelizacion",
+  "private": true,
+  "version": "0.1.0",
+  "description": "App de fidelización, cursos y marketplace de bijou (iPhone + Android) y su backend.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:api": "npm run dev -w @app/api",
+    "dev:mobile": "npm run start -w @app/mobile",
+    "test": "npm run test -w @app/shared && npm run test -w @app/api",
+    "typecheck": "npm run typecheck -w @app/shared && npm run typecheck -w @app/api && npm run typecheck -w @app/mobile"
+  }
+}

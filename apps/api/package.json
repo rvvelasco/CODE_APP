@@ -1,0 +1,39 @@
+{
+  "name": "@app/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend de la app: usuarios, puntos, premios, pedidos, lista de deseos.",
+  "type": "module",
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
+    "build": "prisma generate && tsup",
+    "start": "prisma migrate deploy && node dist/server.js",
+    "job:diario": "node dist/jobs/diario.js",
+    "job:diario:dev": "tsx --env-file-if-exists=.env src/jobs/diario.ts",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed",
+    "db:reset": "prisma migrate reset --force",
+    "db:studio": "prisma studio",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@app/shared": "*",
+    "@hono/node-server": "^2.1.11",
+    "@prisma/client": "6.19.3",
+    "decimal.js": "^10.6.0",
+    "hono": "^4.13.23",
+    "prisma": "6.19.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
